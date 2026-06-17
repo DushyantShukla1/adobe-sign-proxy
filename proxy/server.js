@@ -12,16 +12,11 @@ const PORT = process.env.PORT || 3001;
 // Allow your Netlify site + localhost for dev
 const ALLOWED_ORIGINS = [
   'https://adobe-sign-api-ref.netlify.app',
+  'https://adobesign-restapi-tester.netlify.app',
   'http://localhost:5173',
   'http://localhost:3000',
   'http://127.0.0.1:5500',
 ];
-
-app.use(cors({
-  origin: function (origin, callback) {
-    // Allow requests with no origin (curl, Postman) or allowed origins
-    if (!origin || ALLOWED_ORIGINS.includes(origin)) {
-      callback(null, true);
     } else {
       callback(new Error('CORS: origin not allowed — ' + origin));
     }
