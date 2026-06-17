@@ -8,7 +8,6 @@ const app = express();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024 } });
 const PORT = process.env.PORT || 3001;
 
-// ── CORS ────────────────────────────────────────────────────
 const ALLOWED_ORIGINS = [
   'https://adobe-sign-api-ref.netlify.app',
   'https://adobesign-restapi-tester.netlify.app',
@@ -22,7 +21,7 @@ app.use(cors({
     if (!origin || ALLOWED_ORIGINS.includes(origin)) {
       callback(null, true);
     } else {
-      callback(new Error('CORS: origin not allowed — ' + origin));
+      callback(new Error('CORS: origin not allowed: ' + origin));
     }
   },
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
@@ -40,7 +39,7 @@ function adobeBase(shard) {
   const validShards = ['na1','na2','na3','na4','na5','eu1','eu2','ap1','jp1','in1'];
   const s = (shard || 'na1').toLowerCase();
   if (!validShards.includes(s)) throw new Error('Invalid shard: ' + s);
-  return `https://api.${s}.echosign.com`;
+  return 'https://api.' + s + '.echosign.com';
 }
 
 function buildHeaders(req, extra) {
@@ -53,10 +52,7 @@ function buildHeaders(req, extra) {
 async function forwardResponse(adobeRes, res) {
   const status = adobeRes.status;
   const ct = adobeRes.headers.get('content-type') || '';
-  if (ct.includes('application/json')) {
-    const json = await adobeRes.json();
-    return res.status(status).json(json);
-  }
+
   if (ct.includes('application/pdf') || ct.includes('octet-stream')) {
     const buf = await adobeRes.buffer();
     res.status(status)
@@ -65,22 +61,28 @@ async function forwardResponse(adobeRes, res) {
        .send(buf);
     return;
   }
+
+  const text = await adobeRes.text();
+
   if (ct.includes('text/csv')) {
-    const text = await adobeRes.text();
     return res.status(status).set('Content-Type', 'text/csv').send(text);
   }
-  const text = await adobeRes.text();
-  res.status(status).send(text);
+
+  try {
+    const json = JSON.parse(text);
+    return res.status(status).json(json);
+  } catch (e) {
+    return res.status(status).send(text);
+  }
 }
 
 app.post('/proxy/oauth/token', async (req, res) => {
   try {
     const base = adobeBase(req.query.shard || 'na1');
-    const params = new URLSearchParams(req.body);
-    const adobeRes = await fetch(`${base}/oauth/v2/token`, {
+    const adobeRes = await fetch(base + '/oauth/v2/token', {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: params.toString(),
+      body: new URLSearchParams(req.body).toString(),
     });
     await forwardResponse(adobeRes, res);
   } catch (e) { res.status(500).json({ error: e.message }); }
@@ -89,11 +91,10 @@ app.post('/proxy/oauth/token', async (req, res) => {
 app.post('/proxy/oauth/refresh', async (req, res) => {
   try {
     const base = adobeBase(req.query.shard || 'na1');
-    const params = new URLSearchParams(req.body);
-    const adobeRes = await fetch(`${base}/oauth/v2/refresh`, {
+    const adobeRes = await fetch(base + '/oauth/v2/refresh', {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: params.toString(),
+      body: new URLSearchParams(req.body).toString(),
     });
     await forwardResponse(adobeRes, res);
   } catch (e) { res.status(500).json({ error: e.message }); }
@@ -102,11 +103,10 @@ app.post('/proxy/oauth/refresh', async (req, res) => {
 app.post('/proxy/oauth/revoke', async (req, res) => {
   try {
     const base = adobeBase(req.query.shard || 'na1');
-    const params = new URLSearchParams(req.body);
-    const adobeRes = await fetch(`${base}/oauth/v2/revoke`, {
+    const adobeRes = await fetch(base + '/oauth/v2/revoke', {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: params.toString(),
+      body: new URLSearchParams(req.body).toString(),
     });
     await forwardResponse(adobeRes, res);
   } catch (e) { res.status(500).json({ error: e.message }); }
@@ -121,7 +121,7 @@ app.post('/proxy/api/rest/v6/transientDocuments', upload.single('File'), async (
       filename: req.file.originalname || 'upload.pdf',
       contentType: req.file.mimetype || 'application/octet-stream',
     });
-    const adobeRes = await fetch(`${base}/api/rest/v6/transientDocuments`, {
+    const adobeRes = await fetch(base + '/api/rest/v6/transientDocuments', {
       method: 'POST',
       headers: Object.assign(buildHeaders(req), fd.getHeaders()),
       body: fd,
@@ -178,5 +178,5 @@ app.delete('/proxy/api/rest/v6/*', async (req, res) => {
 });
 
 app.listen(PORT, () => {
-  console.log(`Adobe Sign proxy running on port ${PORT}`);
+  console.log('Adobe Sign proxy running on port ' + PORT);
 });
